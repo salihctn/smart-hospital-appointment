@@ -1,3 +1,4 @@
+import time
 import json
 import urllib.request
 import urllib.error
@@ -8,6 +9,18 @@ from sqlalchemy import text
 from database import SessionLocal, Physician, Slot, Appointment
 
 BASE = "http://localhost:8000"
+
+def test_health_check():
+    for _ in range(15):
+        try:
+            status_code, body = api_req("GET", "/healthz")
+            if status_code == 200 and body["status"] == "ok":
+                return
+        except Exception:
+            time.sleep(0.5)
+    status_code, body = api_req("GET", "/healthz")
+    assert status_code == 200
+    assert body["status"] == "ok"
 
 
 def api_req(method, path, payload=None):
