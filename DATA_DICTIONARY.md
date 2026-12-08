@@ -32,11 +32,12 @@ All relational tables use **UUID v4** primary keys for internal relational integ
 | Column | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `UUID` | `PRIMARY KEY` | Internal UUID v4 identifier |
-| `slot_id` | `UUID` | `FK -> slots.id, UNIQUE` | Enforces 1-to-1 booking per slot at schema level |
+| `slot_id` | `UUID` | `FK -> slots.id, PARTIAL UNIQUE` | Protected by `uq_active_slot_booking` (`UNIQUE (slot_id) WHERE status = 'CONFIRMED'`), preserving cancelled history across re-bookings |
 | `patient_code` | `VARCHAR(32)` | `NOT NULL, INDEX` | Patient business code (`PAT-000123`) |
 | `patient_name` | `VARCHAR(120)` | `NOT NULL` | Patient full name |
 | `status` | `VARCHAR(20)` | `NOT NULL` | `CONFIRMED` or `CANCELLED` |
 | `booked_at` | `TIMESTAMP` | `NOT NULL` | Booking UTC timestamp |
+| `cancelled_at` | `TIMESTAMP` | `NULLABLE` | Cancellation UTC timestamp (populated when `status = 'CANCELLED'`) |
 
 ## 5. `visit_history`
 | Column | Type | Constraints | Description |

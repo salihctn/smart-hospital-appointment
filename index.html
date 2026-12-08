@@ -2,44 +2,100 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Smart Hospital Appointment — Week 10 Prototype</title>
+  <title>Smart Hospital Appointment System</title>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 920px; margin: 28px auto; padding: 0 20px; color: #1e293b; background: #f8fafc; }
+    .container { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .tabs { display: flex; gap: 24px; border-bottom: 1px solid #e2e8f0; margin-bottom: 20px; }
+    .tab { padding: 10px 4px; cursor: pointer; font-weight: 500; color: #64748b; border-bottom: 2px solid transparent; background: none; border-top: none; border-left: none; border-right: none; font-size: 15px; }
+    .tab.active { color: #0f172a; font-weight: 600; border-bottom-color: #1e40af; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 18px; padding: 12px; background: #f1f5f9; border-radius: 8px; }
+    input, select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+    .btn-primary { background: #1e3a8a; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 14px; }
+    .btn-primary:hover { background: #1e40af; }
+    .btn-disabled { background: #e2e8f0; color: #94a3b8; border: none; padding: 8px 16px; border-radius: 6px; cursor: not-allowed; font-weight: 500; font-size: 14px; }
+    .card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px 20px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; background: #fff; }
+    .card-past { background: #f8fafc; border-color: #e2e8f0; }
+    .badge { padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; letter-spacing: 0.3px; }
+    .badge-confirmed { background: #dcfce7; color: #166534; }
+    .badge-cancelled { background: #f1f5f9; color: #475569; }
+    .badge-past { background: #f1f5f9; color: #64748b; }
+    .warn-text { color: #b45309; font-size: 12.5px; margin-top: 6px; }
+    .clinic-link { color: #1d4ed8; text-decoration: none; font-size: 13.5px; font-weight: 500; cursor: pointer; background: none; border: none; padding: 0; }
+    .clinic-link:hover { text-decoration: underline; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #e2e8f0; padding: 9px 12px; text-align: left; font-size: 14px; }
+    th { background: #f8fafc; font-weight: 600; }
+    .banner { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; font-size: 14px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; }
+    .section-title { font-size: 18px; font-weight: 700; margin: 18px 0 12px; display: flex; align-items: center; gap: 10px; }
+    .read-only-tag { font-size: 13px; font-weight: 400; color: #64748b; }
+  </style>
 </head>
-<body style="font-family: sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px;">
+<body>
   <div id="root"></div>
 
   <script type="text/babel">
+    function formatUtcDateTime(isoStr) {
+      if (!isoStr) return "";
+      const d = new Date(isoStr);
+      return d.toLocaleDateString("en-GB", {
+        weekday: "short", day: "2-digit", month: "short", year: "numeric", timeZone: "UTC"
+      }) + ", " + d.toLocaleTimeString("en-GB", {
+        hour: "2-digit", minute: "2-digit", timeZone: "UTC"
+      }) + " UTC";
+    }
+
+    function formatShortDateTime(isoStr) {
+      if (!isoStr) return "";
+      const d = new Date(isoStr);
+      return d.toLocaleDateString("en-GB", {
+        day: "2-digit", month: "short", year: "numeric", timeZone: "UTC"
+      }) + ", " + d.toLocaleTimeString("en-GB", {
+        hour: "2-digit", minute: "2-digit", timeZone: "UTC"
+      }) + " UTC";
+    }
+
     function App() {
-      const [tab, setTab] = React.useState("book");
+      const [activeTab, setActiveTab] = React.useState("browse");
       const [clinics, setClinics] = React.useState([]);
       const [selectedClinic, setSelectedClinic] = React.useState("");
       const [slots, setSlots] = React.useState([]);
       const [appointments, setAppointments] = React.useState([]);
-      const [demand, setDemand] = React.useState([]);
+      const [demandData, setDemandData] = React.useState([]);
       const [patientCode, setPatientCode] = React.useState("PAT-000123");
       const [patientName, setPatientName] = React.useState("Salih Cetin");
       const [message, setMessage] = React.useState("");
 
-      const loadSlots = (clinicCode) => {
-        const url = clinicCode ? `/api/v1/slots?clinic_code=${encodeURIComponent(clinicCode)}` : "/api/v1/slots";
-        fetch(url).then((r) => r.json()).then(setSlots);
+      const loadClinics = () => {
+        fetch("/api/v1/clinics").then(r => r.json()).then(setClinics);
       };
 
-      const loadAppointments = (pCode) => {
+      const loadSlots = (clinicCode) => {
+        const url = clinicCode
+          ? `/api/v1/slots?clinic_code=${encodeURIComponent(clinicCode)}`
+          : "/api/v1/slots";
+        fetch(url).then(r => r.json()).then(setSlots);
+      };
+
+      const loadAppointments = (pCode = patientCode) => {
+        if (!/^PAT-\d{3,6}$/.test(pCode)) return;
         fetch(`/api/v1/appointments?patient_code=${encodeURIComponent(pCode)}`)
-          .then((r) => r.ok ? r.json() : [])
+          .then(r => r.ok ? r.json() : [])
           .then(setAppointments);
       };
 
-      const loadDemand = (clinicCode) => {
-        const url = clinicCode ? `/api/v1/analytics/demand?clinic_code=${encodeURIComponent(clinicCode)}` : "/api/v1/analytics/demand";
-        fetch(url).then((r) => r.json()).then(setDemand);
+      const loadDemand = (clinicCode = "") => {
+        const url = clinicCode
+          ? `/api/v1/analytics/demand?clinic_code=${encodeURIComponent(clinicCode)}`
+          : "/api/v1/analytics/demand";
+        fetch(url).then(r => r.json()).then(setDemandData);
       };
 
       React.useEffect(() => {
-        fetch("/api/v1/clinics").then((r) => r.json()).then(setClinics);
+        loadClinics();
         loadSlots("");
         loadAppointments(patientCode);
         loadDemand("");
@@ -50,15 +106,19 @@
         const res = await fetch("/api/v1/book", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slot_id: slotId, patient_code: patientCode, patient_name: patientName })
+          body: JSON.stringify({
+            slot_id: slotId,
+            patient_code: patientCode,
+            patient_name: patientName
+          })
         });
         const data = await res.json();
         if (res.ok) {
-          setMessage(`SUCCESS (HTTP 201): Booked Appointment ID ${data.appointment_id} for ${data.patient_code}`);
+          setMessage(`Booked successfully (HTTP 201) for ${data.patient_code}.`);
           loadSlots(selectedClinic);
           loadAppointments(patientCode);
         } else {
-          setMessage(`ERROR (HTTP ${res.status}): ${data.detail}`);
+          setMessage(`Error (HTTP ${res.status}): ${data.detail}`);
         }
       };
 
@@ -67,118 +127,238 @@
         const res = await fetch("/api/v1/cancel", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ appointment_id: appointmentId, patient_code: patientCode })
+          body: JSON.stringify({
+            appointment_id: appointmentId,
+            patient_code: patientCode
+          })
         });
         const data = await res.json();
         if (res.ok) {
-          setMessage(`CANCELLED (HTTP 200): Appointment ${data.appointment_id} cancelled; slot is now ${data.slot_status}.`);
-          loadSlots(selectedClinic);
+          setMessage(`Appointment cancelled (HTTP 200).`);
           loadAppointments(patientCode);
+          loadSlots(selectedClinic);
         } else {
-          setMessage(`ERROR (HTTP ${res.status}): ${data.detail}`);
+          setMessage(`Error (HTTP ${res.status}): ${data.detail}`);
         }
       };
 
-      const maxVisits = demand.length > 0 ? Math.max(...demand.map((d) => d.visit_count)) : 1;
+      const goToClinicSlots = (clinicCode) => {
+        setSelectedClinic(clinicCode);
+        loadSlots(clinicCode);
+        setActiveTab("browse");
+      };
+
+      const nowMs = Date.now();
+      const twoHoursMs = 2 * 60 * 60 * 1000;
+
+      // Principle 1: Separate actionable Upcoming from read-only Past (cancelled or elapsed)
+      const upcomingAppointments = appointments.filter(
+        a => a.status === "CONFIRMED" && new Date(a.start_time).getTime() > nowMs
+      );
+      const pastAppointments = appointments.filter(
+        a => a.status === "CANCELLED" || new Date(a.start_time).getTime() <= nowMs
+      );
 
       return (
-        <div>
-          <h2>Smart Hospital Appointment System (v2.1)</h2>
-          <div style={{ marginBottom: "14px" }}>
-            <button onClick={() => setTab("book")} style={{ marginRight: "8px", fontWeight: tab === "book" ? "bold" : "normal" }}>
-              1. Browse & Book Slots
+        <div className="container">
+          <h2 style={{ marginTop: 0 }}>Smart Hospital Appointment System</h2>
+
+          <div className="tabs">
+            <button className={`tab ${activeTab === "browse" ? "active" : ""}`} onClick={() => setActiveTab("browse")}>
+              Browse &amp; Book Slots
             </button>
-            <button onClick={() => { setTab("my"); loadAppointments(patientCode); }} style={{ marginRight: "8px", fontWeight: tab === "my" ? "bold" : "normal" }}>
-              2. My Appointments ({appointments.filter(a => a.status === "CONFIRMED").length})
+            <button
+              className={`tab ${activeTab === "appointments" ? "active" : ""}`}
+              onClick={() => { setActiveTab("appointments"); loadAppointments(patientCode); }}
+            >
+              My Appointments
             </button>
-            <button onClick={() => { setTab("demand"); loadDemand(selectedClinic); }} style={{ fontWeight: tab === "demand" ? "bold" : "normal" }}>
-              3. Admin Demand Baseline
+            <button
+              className={`tab ${activeTab === "demand" ? "active" : ""}`}
+              onClick={() => { setActiveTab("demand"); loadDemand(selectedClinic); }}
+            >
+              Admin Demand Baseline
             </button>
           </div>
-          <hr />
 
-          <div style={{ marginBottom: "14px" }}>
-            <label><strong>Patient Code: </strong></label>
-            <input value={patientCode} onChange={(e) => setPatientCode(e.target.value)} style={{ marginRight: "12px", width: "110px" }} />
-            <label><strong>Name: </strong></label>
-            <input value={patientName} onChange={(e) => setPatientName(e.target.value)} style={{ marginRight: "12px", width: "130px" }} />
-            <label><strong>Clinic: </strong></label>
-            <select value={selectedClinic} onChange={(e) => { setSelectedClinic(e.target.value); loadSlots(e.target.value); loadDemand(e.target.value); }}>
-              <option value="">All Clinics</option>
-              {clinics.map((c) => <option key={c.id} value={c.clinic_code}>{c.clinic_code} — {c.name}</option>)}
-            </select>
-          </div>
-
-          {message && (
-            <p style={{ padding: "10px", background: "#eef6f3", border: "1px solid #1f7a6b" }}>
-              <strong>{message}</strong>
-            </p>
-          )}
-
-          {tab === "book" && (
-            <div>
-              <h3>Available Future Slots ({slots.length})</h3>
-              <table border="1" cellPadding="6" style={{ borderCollapse: "collapse", width: "100%" }}>
-                <thead>
-                  <tr><th>Clinic</th><th>Physician</th><th>Start Time (UTC)</th><th>Version</th><th>Action</th></tr>
-                </thead>
-                <tbody>
-                  {slots.slice(0, 15).map((s) => (
-                    <tr key={s.slot_id}>
-                      <td>{s.clinic_code}</td>
-                      <td>{s.physician_code} — {s.physician_name}</td>
-                      <td>{s.start_time.replace("T", " ").slice(0, 16)}</td>
-                      <td>v{s.version}</td>
-                      <td><button onClick={() => handleBook(s.slot_id)}>Book Slot</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {activeTab !== "demand" && (
+            <div className="controls">
+              <div>
+                <label><strong>Patient Code: </strong></label>
+                <input
+                  value={patientCode}
+                  onChange={e => setPatientCode(e.target.value)}
+                  onBlur={() => loadAppointments(patientCode)}
+                />
+              </div>
+              <div>
+                <label><strong>Patient Name: </strong></label>
+                <input value={patientName} onChange={e => setPatientName(e.target.value)} />
+              </div>
+              {activeTab === "appointments" && (
+                <button className="btn-primary" onClick={() => loadAppointments(patientCode)}>
+                  Refresh My Appointments
+                </button>
+              )}
             </div>
           )}
 
-          {tab === "my" && (
+          {message && <div className="banner"><strong>{message}</strong></div>}
+
+          {activeTab === "browse" && (
             <div>
-              <h3>My Appointments ({patientCode})</h3>
-              <table border="1" cellPadding="6" style={{ borderCollapse: "collapse", width: "100%" }}>
+              <div style={{ marginBottom: "14px" }}>
+                <label><strong>Filter by Clinic: </strong></label>
+                <select
+                  value={selectedClinic}
+                  onChange={e => { setSelectedClinic(e.target.value); loadSlots(e.target.value); }}
+                >
+                  <option value="">All Clinics</option>
+                  {clinics.map(c => (
+                    <option key={c.id} value={c.clinic_code}>{c.clinic_code} — {c.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <h3>Future Available Slots ({slots.length})</h3>
+              <table>
                 <thead>
-                  <tr><th>Clinic</th><th>Physician</th><th>Start Time (UTC)</th><th>Status</th><th>Action</th></tr>
+                  <tr>
+                    <th>Clinic</th>
+                    <th>Physician</th>
+                    <th>Appointment Time (UTC)</th>
+                    <th>Action</th>
+                  </tr>
                 </thead>
                 <tbody>
-                  {appointments.map((a) => (
-                    <tr key={a.appointment_id}>
-                      <td>{a.clinic_code}</td>
-                      <td>{a.physician_name}</td>
-                      <td>{a.start_time.replace("T", " ").slice(0, 16)}</td>
-                      <td><strong>{a.status}</strong></td>
+                  {slots.slice(0, 20).map(s => (
+                    <tr key={s.slot_id}>
+                      <td>{s.clinic_name}</td>
+                      <td>{s.physician_name}</td>
+                      <td>{formatUtcDateTime(s.start_time)}</td>
                       <td>
-                        {a.status === "CONFIRMED" ? (
-                          <button onClick={() => handleCancel(a.appointment_id)}>Cancel (2h Rule)</button>
-                        ) : "—"}
+                        <button className="btn-primary" onClick={() => handleBook(s.slot_id)}>
+                          Book Slot
+                        </button>
                       </td>
                     </tr>
                   ))}
-                  {appointments.length === 0 && <tr><td colSpan="5">No appointments found for {patientCode}.</td></tr>}
                 </tbody>
               </table>
             </div>
           )}
 
-          {tab === "demand" && (
+          {activeTab === "appointments" && (
+            <div>
+              <div className="section-title">Upcoming</div>
+              {upcomingAppointments.length === 0 && (
+                <p style={{ color: "#64748b" }}>No upcoming appointments for {patientCode}.</p>
+              )}
+              {upcomingAppointments.map(a => {
+                const msRemaining = new Date(a.start_time).getTime() - nowMs;
+                const canCancel = msRemaining >= twoHoursMs;
+                return (
+                  <div className="card" key={a.appointment_id}>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: "15.5px" }}>
+                        {a.clinic_name} &middot; {a.physician_name}
+                      </div>
+                      <div style={{ color: "#475569", fontSize: "14px", marginTop: "4px" }}>
+                        {formatUtcDateTime(a.start_time)}
+                      </div>
+                      {/* Principle 5: Make 2-hour rule visible when < 2h remains */}
+                      {!canCancel && (
+                        <div className="warn-text">
+                          Cannot be cancelled: less than 2 hours before the appointment.
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: "18px" }}>
+                      <span className="badge badge-confirmed">CONFIRMED</span>
+                      <button
+                        className={canCancel ? "btn-primary" : "btn-disabled"}
+                        disabled={!canCancel}
+                        onClick={() => canCancel && handleCancel(a.appointment_id)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: "24px 0" }} />
+
+              <div className="section-title">
+                Past <span className="read-only-tag">read-only</span>
+              </div>
+              {pastAppointments.length === 0 && (
+                <p style={{ color: "#64748b" }}>No past or cancelled appointments.</p>
+              )}
+              {pastAppointments.map(a => {
+                const isCancelled = a.status === "CANCELLED";
+                return (
+                  <div className="card card-past" key={a.appointment_id}>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: "15.5px" }}>
+                        {a.clinic_name} &middot; {a.physician_name}
+                      </div>
+                      <div style={{ color: "#64748b", fontSize: "14px", marginTop: "4px" }}>
+                        {formatUtcDateTime(a.start_time)}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
+                      <span className={`badge ${isCancelled ? "badge-cancelled" : "badge-past"}`}>
+                        {isCancelled ? "CANCELLED" : "PAST"}
+                      </span>
+                      {/* Principles 2 & 4: Show cancelled_at timestamp and clinic link (never slot_status) */}
+                      {isCancelled && (
+                        <div style={{ textAlign: "right" }}>
+                          <div style={{ fontSize: "13px", color: "#475569", marginBottom: "4px" }}>
+                            Cancelled on {formatShortDateTime(a.cancelled_at)}
+                          </div>
+                          <button
+                            className="clinic-link"
+                            onClick={() => goToClinicSlots(a.clinic_code)}
+                          >
+                            See available slots in this clinic &rarr;
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {activeTab === "demand" && (
             <div>
               <h3>Historical Demand Baseline (14-Day Synthetic Visit History)</h3>
-              <table border="1" cellPadding="6" style={{ borderCollapse: "collapse", width: "100%" }}>
+              <table>
                 <thead>
-                  <tr><th>Clinic</th><th>Hour of Day</th><th>Total Visits</th><th>Visual Distribution</th></tr>
+                  <tr>
+                    <th>Clinic</th>
+                    <th>Hour of Day (UTC)</th>
+                    <th>Total Visits</th>
+                    <th>Relative Load</th>
+                  </tr>
                 </thead>
                 <tbody>
-                  {demand.map((d, idx) => (
+                  {demandData.map((d, idx) => (
                     <tr key={idx}>
-                      <td>{d.clinic_code}</td>
+                      <td>{d.clinic_code} — {d.clinic_name}</td>
                       <td>{String(d.hour_of_day).padStart(2, "0")}:00</td>
-                      <td>{d.visit_count}</td>
+                      <td><strong>{d.visit_count}</strong></td>
                       <td>
-                        <div style={{ background: "#1f7a6b", height: "14px", width: `${Math.round((d.visit_count / maxVisits) * 100)}%` }}></div>
+                        <div style={{
+                          background: "#1e3a8a",
+                          height: "12px",
+                          width: `${Math.min(100, d.visit_count * 1.4)}%`,
+                          borderRadius: "4px"
+                        }} />
                       </td>
                     </tr>
                   ))}
@@ -190,7 +370,8 @@
       );
     }
 
-    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
   </script>
 </body>
 </html>

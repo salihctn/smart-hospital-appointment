@@ -2,7 +2,7 @@ import os
 import uuid
 from datetime import datetime
 from sqlalchemy import (
-    create_engine, Column, String, Integer, DateTime, ForeignKey, Index
+    create_engine, Column, String, Integer, DateTime, ForeignKey, Index, text
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
@@ -16,6 +16,7 @@ engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
+
 class Clinic(Base):
     __tablename__ = "clinics"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -24,6 +25,7 @@ class Clinic(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     physicians = relationship("Physician", back_populates="clinic")
+
 
 class Physician(Base):
     __tablename__ = "physicians"
@@ -35,6 +37,7 @@ class Physician(Base):
     clinic = relationship("Clinic", back_populates="physicians")
     slots = relationship("Slot", back_populates="physician")
 
+
 class Slot(Base):
     __tablename__ = "slots"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -42,25 +45,37 @@ class Slot(Base):
     start_time = Column(DateTime, nullable=False)
     end_time = Column(DateTime, nullable=False)
     status = Column(String(20), default="AVAILABLE", nullable=False)
-    version = Column(Integer, default=1, nullable=False)  # Optimistic locking support
+    version = Column(Integer, default=1, nullable=False)
 
     physician = relationship("Physician", back_populates="slots")
-    appointment = relationship("Appointment", back_populates="slot", uselist=False)
+    appointments = relationship("Appointment", back_populates="slot")
 
     __table_args__ = (
         Index("ix_slots_physician_start_status", "physician_id", "start_time", "status"),
     )
 
+
 class Appointment(Base):
     __tablename__ = "appointments"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    slot_id = Column(UUID(as_uuid=True), ForeignKey("slots.id", ondelete="RESTRICT"), unique=True, nullable=False)
+    slot_id = Column(UUID(as_uuid=True), ForeignKey("slots.id", ondelete="RESTRICT"), nullable=False, index=True)
     patient_code = Column(String(32), nullable=False, index=True)
     patient_name = Column(String(120), nullable=False)
     status = Column(String(20), default="CONFIRMED", nullable=False)
     booked_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    cancelled_at = Column(DateTime, nullable=True)
 
-    slot = relationship("Slot", back_populates="appointment")
+    slot = relationship("Slot", back_populates="appointments")
+
+    __table_args__ = (
+        Index(
+            "uq_active_slot_booking",
+            "slot_id",
+            unique=True,
+            postgresql_where=text("status = 'CONFIRMED'")
+        ),
+    )
+
 
 class VisitHistory(Base):
     __tablename__ = "visit_history"
@@ -70,6 +85,7 @@ class VisitHistory(Base):
     visit_timestamp = Column(DateTime, nullable=False, index=True)
     hour_of_day = Column(Integer, nullable=False)
     day_of_week = Column(Integer, nullable=False)
+
 
 def get_db():
     db = SessionLocal()
