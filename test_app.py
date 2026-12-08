@@ -97,8 +97,24 @@ def test_fr3_past_dated_slot_rejected():
 
 
 def test_fr6_cancel_preserves_history_on_rebooking_and_enforces_2h_window():
-    _, slots = api_req("GET", "/api/v1/slots?clinic_code=CLN-ORTHO")
-    slot_id = slots[0]["slot_id"]
+    # Create a clean dedicated future slot isolated from manual UI clicks
+    db = SessionLocal()
+    try:
+        phys = db.query(Physician).first()
+        clean_slot = Slot(
+            physician_id=phys.id,
+            start_time=datetime.utcnow() + timedelta(days=5, hours=random.randint(1, 8)),
+            end_time=datetime.utcnow() + timedelta(days=5, hours=9, minutes=30),
+            status="AVAILABLE",
+            version=1
+        )
+        db.add(clean_slot)
+        db.commit()
+        db.refresh(clean_slot)
+        slot_id = str(clean_slot.id)
+    finally:
+        db.close()
+
     p_alpha = unique_patient("44")
     p_beta = unique_patient("55")
 
