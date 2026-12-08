@@ -1,26 +1,14 @@
-import time
 import json
+import time
+import random
 import urllib.request
 import urllib.error
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
-from sqlalchemy import text
 
 from database import SessionLocal, Physician, Slot, Appointment
 
 BASE = "http://localhost:8000"
-
-def test_health_check():
-    for _ in range(15):
-        try:
-            status_code, body = api_req("GET", "/healthz")
-            if status_code == 200 and body["status"] == "ok":
-                return
-        except Exception:
-            time.sleep(0.5)
-    status_code, body = api_req("GET", "/healthz")
-    assert status_code == 200
-    assert body["status"] == "ok"
 
 
 def api_req(method, path, payload=None):
@@ -34,7 +22,18 @@ def api_req(method, path, payload=None):
         return e.code, json.loads(e.read().decode())
 
 
+def unique_patient(prefix):
+    return f"PAT-{prefix}{random.randint(1000, 9999)}"
+
+
 def test_health_check():
+    for _ in range(20):
+        try:
+            status_code, body = api_req("GET", "/healthz")
+            if status_code == 200 and body["status"] == "ok":
+                return
+        except Exception:
+            time.sleep(0.5)
     status_code, body = api_req("GET", "/healthz")
     assert status_code == 200
     assert body["status"] == "ok"
@@ -53,18 +52,19 @@ def test_fr1_slots_filter_and_no_past_slots():
 def test_fr2_and_fr4_booking_and_duplicate_prevention():
     _, slots = api_req("GET", "/api/v1/slots?clinic_code=CLN-CARDIOLOGY")
     target_slot = slots[0]["slot_id"]
+    p_code = unique_patient("11")
 
     c1, b1 = api_req("POST", "/api/v1/book", {
         "slot_id": target_slot,
-        "patient_code": "PAT-111111",
+        "patient_code": p_code,
         "patient_name": "Test Patient One"
     })
     assert c1 == 201
     assert b1["status"] == "CONFIRMED"
 
-    c2, b2 = api_req("POST", "/api/v1/book", {
+    c2, _ = api_req("POST", "/api/v1/book", {
         "slot_id": target_slot,
-        "patient_code": "PAT-111111",
+        "patient_code": p_code,
         "patient_name": "Test Patient One"
     })
     assert c2 == 409
@@ -90,7 +90,7 @@ def test_fr3_past_dated_slot_rejected():
 
     code, _ = api_req("POST", "/api/v1/book", {
         "slot_id": slot_id,
-        "patient_code": "PAT-333333",
+        "patient_code": unique_patient("33"),
         "patient_name": "Past Tester"
     })
     assert code == 400
@@ -99,11 +99,13 @@ def test_fr3_past_dated_slot_rejected():
 def test_fr6_cancel_preserves_history_on_rebooking_and_enforces_2h_window():
     _, slots = api_req("GET", "/api/v1/slots?clinic_code=CLN-ORTHO")
     slot_id = slots[0]["slot_id"]
+    p_alpha = unique_patient("44")
+    p_beta = unique_patient("55")
 
     # 1. Book slot with Patient A
     c1, b1 = api_req("POST", "/api/v1/book", {
         "slot_id": slot_id,
-        "patient_code": "PAT-444444",
+        "patient_code": p_alpha,
         "patient_name": "Patient Alpha"
     })
     assert c1 == 201
@@ -112,7 +114,7 @@ def test_fr6_cancel_preserves_history_on_rebooking_and_enforces_2h_window():
     # 2. Cancel appointment
     c2, canc = api_req("POST", "/api/v1/cancel", {
         "appointment_id": first_appt_id,
-        "patient_code": "PAT-444444"
+        "patient_code": p_alpha
     })
     assert c2 == 200
     assert canc["status"] == "CANCELLED"
@@ -121,7 +123,7 @@ def test_fr6_cancel_preserves_history_on_rebooking_and_enforces_2h_window():
     # 3. Re-book the exact same slot with Patient B
     c3, b2 = api_req("POST", "/api/v1/book", {
         "slot_id": slot_id,
-        "patient_code": "PAT-555555",
+        "patient_code": p_beta,
         "patient_name": "Patient Beta"
     })
     assert c3 == 201
@@ -140,7 +142,7 @@ def test_fr6_cancel_preserves_history_on_rebooking_and_enforces_2h_window():
         db.close()
 
     # 5. Verify Patient A sees cancelled_at and NO slot_status leak in My Appointments
-    c4, my_appts = api_req("GET", "/api/v1/appointments?patient_code=PAT-444444")
+    c4, my_appts = api_req("GET", f"/api/v1/appointments?patient_code={p_alpha}")
     assert c4 == 200
     assert len(my_appts) == 1
     assert "slot_status" not in my_appts[0]
@@ -164,16 +166,17 @@ def test_fr6_cancel_preserves_history_on_rebooking_and_enforces_2h_window():
     finally:
         db.close()
 
+    p_late = unique_patient("66")
     c5, near_book = api_req("POST", "/api/v1/book", {
         "slot_id": near_slot_id,
-        "patient_code": "PAT-666666",
+        "patient_code": p_late,
         "patient_name": "Late Canceller"
     })
     assert c5 == 201
 
     c6, _ = api_req("POST", "/api/v1/cancel", {
         "appointment_id": near_book["appointment_id"],
-        "patient_code": "PAT-666666"
+        "patient_code": p_late
     })
     assert c6 == 400
 
@@ -187,11 +190,12 @@ def test_fr7_demand_analytics():
 def test_nfr2_concurrency_single_confirmed_and_zero_5xx():
     _, slots = api_req("GET", "/api/v1/slots?clinic_code=CLN-NEURO")
     target_slot = slots[0]["slot_id"]
+    batch_prefix = random.randint(70, 89)
 
     def attempt(i):
         return api_req("POST", "/api/v1/book", {
             "slot_id": target_slot,
-            "patient_code": f"PAT-7000{i:02d}",
+            "patient_code": f"PAT-{batch_prefix}00{i:02d}",
             "patient_name": f"Worker {i}"
         })[0]
 
